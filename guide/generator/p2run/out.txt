@@ -1,0 +1,6 @@
+$ curl -s localhost:18080/readyz
+{"posture":"secure","policy":"bundle:support-policy@1","execution_denied":false,"disabled":[]}
+$ curl -s -X POST localhost:18080/v1/answer ...(질문)
+{"run_id":"req-8ea1933519d5498fbd5e23ea91bbc3f6","decision":"release","reason":"ok","answer":"규정: 연차휴가는 입사 1년 후 15일이 부여된다.","diagnostics":[]}
+$ blank
+{"detail":[{"type":"value_error","loc":["body","question"],"msg":"Value error, question must not be blank","input":"   ","ctx":{"error":{}}}]}
