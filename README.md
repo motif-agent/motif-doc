@@ -4,10 +4,10 @@
 
 ## 이 문서를 읽는 법
 
-- **설치와 퀵스타트:** [motif-agent README](https://github.com/motif-agent/motif-agent#설치)의 `설치`·`퀵스타트`·`패키지 빌드` 절에 있다. 이 문서는 그다음 단계부터 다룬다.
+- **설치와 퀵스타트:** 3절에 있다. 패키지 빌드와 PyPI 배포는 "저장소에서 개발하기"의 `패키지 빌드`·`PyPI 배포`에 있다. PyPI 배포본 안내는 [motif-agent README](https://github.com/motif-agent/motif-agent#readme)다.
 - **예제 경로:** `examples/...`는 [motif-agent/examples](https://github.com/motif-agent/examples) 저장소 안의 경로다.
 - **소스 경로:** `src/motif/agent/...`와 `motif/agent/...`는 [motif-agent](https://github.com/motif-agent/motif-agent) 저장소의 경로다. 오류 메시지 안의 경로(`sdk/development.py: ...`, `core/registry.py: ...`)는 `motif/agent` 아래의 상대 경로다.
-- **시험 경로:** `tests/...`는 원본 [motif-agent](https://github.com/motif-agent/motif-agent) 저장소에 남아 있는 시험이다. motif-agent에는 아직 옮기지 않았고, motif-agent의 `tests/`에는 퀵스타트와 패키지 구성 시험만 있다. 예제를 실행하는 시험은 examples 저장소로 옮긴다.
+- **시험 경로:** `tests/...`는 원본 [agent-base-code](https://github.com/mihye126/agent-base-code) 저장소에 남아 있는 시험이다. motif-agent에는 아직 옮기지 않았고, motif-agent의 `tests/`에는 퀵스타트와 패키지 구성 시험만 있다. 예제를 실행하는 시험은 examples 저장소로 옮긴다.
 - **구조 뷰어:** 표시용 데코레이터, 뷰어 CLI, 매니페스트 계약은 [motif-viewer README](https://github.com/motif-agent/motif-viewer#readme)에 있다.
 - **개발자 가이드 사이트:** `guide/index.html`(아래 [가이드 사이트](#가이드-사이트) 절).
 
@@ -50,7 +50,80 @@
 
 ## 3. 설치와 Quick Start
 
-설치(`pip install motif-agent`), 선택 의존성(extra) 표, 퀵스타트 코드, 빌드·배포 방법은 [motif-agent README](https://github.com/motif-agent/motif-agent#설치)에 있다. 퀵스타트가 쓰는 `Runtime.development(...)`, 실행의 시작과 종료, 실행 식별자 규칙은 아래 5절과 [motif-agent README](https://github.com/motif-agent/motif-agent#퀵스타트)를 본다.
+Python 3.12 이상이 필요하며 Linux·macOS에서 쓴다(`motif.agent.ext.fileio`가 POSIX 전용 모듈을 쓴다). 필수 의존성은 구조 뷰어 [motif-viewer](https://github.com/motif-agent/motif-viewer)(`motif.viewer`) 하나이고, 의존 방향은 `motif.agent → motif.viewer` 한쪽뿐이다.
+
+### 설치
+
+```bash
+pip install motif-agent
+```
+
+```bash
+uv add motif-agent
+```
+
+선택 기능은 extra로 설치한다. 여러 개는 쉼표로 잇는다(`pip install 'motif-agent[sql,otel]'`).
+
+| extra | 설치되는 패키지 | 쓰는 곳 |
+|---|---|---|
+| `asymmetric` | `cryptography` | Ed25519 비대칭 서명 확장 `motif.agent.ext.asymmetric` |
+| `otel` | `opentelemetry-api` | OpenTelemetry 확장 `motif.agent.ext.otel` |
+| `otel-file` | `opentelemetry-api`, `opentelemetry-sdk` | span 파일 저장 `span_file_provider` |
+| `postgres` | `psycopg[binary]` | Postgres 공유 효과 저널 `motif.agent.ext.effects_postgres` |
+| `mcp` | `mcp`, `jsonschema` | 외부 MCP 서버 도구 `motif.agent.ext.mcp` |
+| `langchain` | `langchain-core` | LangChain 확장 `motif.agent.ext.langchain` |
+| `sql` | `sqlglot`(`>=30,<31`) | SQL 블록 `motif.agent.blocks.text_to_sql`, `motif.agent.blocks.query_sql` |
+| `openai` | `openai` | OpenAI 호환 모델 공급자 `motif.agent.ext.providers.openai` |
+| `openai-agents` | `openai-agents` | SDK 이음새로 OpenAI Agents SDK 사용 |
+| `claude-agent-sdk` | `claude-agent-sdk` | SDK 이음새로 Claude Agent SDK 사용 |
+| `anthropic`, `gemini`, `mistral`, `cohere`, `bedrock`, `ollama` | 각 공급자 SDK | 공급자별 연결(Ollama 다리는 `httpx`, Bedrock 훅은 `botocore` 포함) |
+| `pymupdf`, `docling` | `pymupdf`, `docling` | 문서 파싱 블록 `parse_document` |
+
+설치를 확인한다.
+
+```bash
+python -c "import motif.agent.sdk, motif.viewer; print('ok')"
+```
+
+```bash
+motif-agent --help
+```
+
+### Quick Start
+
+아래 코드는 패키지만 설치된 환경에서 그대로 실행되며 `release`를 출력한다.
+
+```python
+import asyncio
+
+from motif.agent.sdk import MODEL_ACTION, Context, OperationKind, ReleaseResult, Runtime
+
+
+async def echo_model(request: dict) -> dict:
+    return {"text": f"hello, {request['message']}"}
+
+
+async def chat_agent(ctx: Context, message: str) -> ReleaseResult:
+    reply = await ctx.invoke(
+        OperationKind.MODEL_CALL, "chat-model", MODEL_ACTION, {"message": message}
+    )
+    return await ctx.release({"answer": reply["text"]})
+
+
+runtime = Runtime.development(models={"chat-model": echo_model})
+
+
+async def main() -> None:
+    async with runtime.run("run-1") as ctx:
+        print((await chat_agent(ctx, "hi")).decision)
+
+
+asyncio.run(main())
+```
+
+- 에이전트는 평범한 `async` 함수다. 모든 모델 호출은 `ctx.invoke`로 중재 커널을 지나고, 결과는 `ctx.release`가 송출 게이트에서 확인한 뒤 내보낸다.
+- `Runtime.development(models={이름: 함수})`는 개발용 기본값(`SecurityConfig.development()`, 정책 계층 `development`)을 채워 `Runtime.local`을 부르는 진입 경로다. 모델 함수는 `(OperationKind.MODEL_CALL, 이름, MODEL_ACTION)` 경로에 등록된다. `runtime.security_report()`는 이 구성을 `SecurityPosture.DEVELOPMENT`로 보고하며 운영 보호 수준이 아니다.
+- 실행은 `async with runtime.run(external_id) as ctx:`로만 연다. 블록이 끝난 실행의 `ctx`로 `invoke`·`call`·`verify`·`release`를 부르면 `RunNotActive`로 거부된다.
 
 ## 4. 예제
 
@@ -627,7 +700,7 @@ Receipt 개별 폐기(`RevocationView`)와 근거 최신성(`EvidenceView`)은 `
 
 ## 9. 시험과 품질 검증
 
-이 절의 `tests/...`, `make bench*`, 커버리지 기준은 원본 [motif-agent](https://github.com/motif-agent/motif-agent) 저장소의 시험 구성이다. motif-agent의 `make quality`는 `ruff`, `mypy --strict`, 퀵스타트·패키지 구성 시험만 돌린다.
+이 절의 `tests/...`, `make bench*`, 커버리지 기준은 원본 [agent-base-code](https://github.com/mihye126/agent-base-code) 저장소의 시험 구성이다. motif-agent의 `make quality`는 `ruff`, `mypy --strict`, 퀵스타트·패키지 구성 시험만 돌린다.
 
 - `make quality`: ruff, `mypy --strict`, pytest(줄·분기 커버리지 합산 90% 이상). 마커는 `--strict-markers`로 등록된 것만 쓸 수 있고, 단일 시험이 5초 이상 걸리면 `slow`를 붙인다. `make quality`는 `slow`도 모두 실행하며, 빠르게 돌리고 싶을 때만 `uv run pytest -m "not slow"`로 제외한다.
 - 시험 구성: 불변식(`invariants`), 적대적(`adversarial`), 영속·재시작(`persistence`, `secure_runtime`), 선형화(`linearization`), 아키텍처 적합성(`conformance`), 공개 SDK Vertical Slice(`slices`), 분석기(`analysis`), 표준 블록(`blocks`), 현재 동작 기록(`characterization`) 등. `characterization`은 보장이 아니라 지금 코드가 하는 일을 고정한 시험이며, 계약을 바꾸면 함께 바뀐다. 여러 시험이 함께 쓰는 보조 모듈은 `tests/support/`에 있고, 특정 시험 묶음에만 쓰는 보조 모듈은 그 디렉터리 안에 둔다.
@@ -683,15 +756,38 @@ assert found.label == "REFUND" and len(model.requests) == 2
    make quality
    ```
 
-   `ruff`(린트와 형식), `mypy --strict`, `pytest`를 차례로 실행한다. 어느 단계든 실패하면 `make`가 0이 아닌 코드로 끝난다. motif-agent의 `tests/`에는 퀵스타트 실행과 패키지 구성 시험만 있다. 아래에서 말하는 구조 규칙 시험(`tests/conformance`), 메모리 시험(`tests/memory`), 표준 블록 시험(`tests/blocks`)과 커버리지 90% 기준은 원본 motif-agent 저장소에 남아 있고 아직 옮기지 않았다.
+   `ruff`(린트와 형식), `mypy --strict`, `pytest`를 차례로 실행한다. 어느 단계든 실패하면 `make`가 0이 아닌 코드로 끝난다. motif-agent의 `tests/`에는 퀵스타트 실행과 패키지 구성 시험만 있다. 아래에서 말하는 구조 규칙 시험(`tests/conformance`), 메모리 시험(`tests/memory`), 표준 블록 시험(`tests/blocks`)과 커버리지 90% 기준은 원본 agent-base-code 저장소에 남아 있고 아직 옮기지 않았다.
 
-3. 패키지를 빌드한다.
+### 패키지 빌드
 
-   ```bash
-   make build
-   ```
+```bash
+make build
+```
 
-   `dist/`에 wheel과 sdist가 생긴다. 배포 절차는 motif-agent README의 `PyPI 배포` 절에 있다.
+`uv build`가 `dist/`에 wheel(`motif_agent-<버전>-py3-none-any.whl`)과 sdist(`motif_agent-<버전>.tar.gz`)를 만든다. wheel에는 `motif/agent/` 전체와 `py.typed`가 들어가고 `motif/__init__.py`는 들어가지 않는다. sdist에는 `src/motif`, `tests`, `README.md`, `LICENSE`, `pyproject.toml`이 들어간다.
+
+빌드한 wheel을 새 가상환경에 설치해 확인한다. motif-viewer는 PyPI에서 함께 설치된다.
+
+```bash
+uv venv /tmp/motif-check && uv pip install --python /tmp/motif-check dist/motif_agent-*.whl
+```
+
+```bash
+/tmp/motif-check/bin/python -c "import motif.agent.sdk, motif.viewer; print('ok')"
+```
+
+### PyPI 배포
+
+`.github/workflows/publish.yml`이 `v*` 태그 푸시에서 `make quality` → `uv build` → TestPyPI → PyPI 순서로 올린다. 업로드는 API 토큰 없이 Trusted Publishing(OIDC)을 쓴다.
+
+1. PyPI와 TestPyPI에서 `motif-agent` 프로젝트의 Trusted Publisher로 저장소 `motif-agent/motif-agent`, 워크플로 `publish.yml`, 환경 `pypi`·`testpypi`를 등록한다.
+2. GitHub 저장소 설정에 환경 `pypi`·`testpypi`를 만든다.
+3. 필수 의존성 motif-viewer가 PyPI에 있는지 확인한다(`motif-viewer>=0.1,<0.2`). 의존 범위를 벗어나는 뷰어 버전만 있으면 `pip install motif-agent`가 실패한다.
+4. `pyproject.toml`의 `version`을 올리고 같은 버전의 태그를 푸시한다.
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
 
 ### 저장소 구조와 의존 방향
 
